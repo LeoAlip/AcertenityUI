@@ -1,1 +1,180 @@
 
+local UILibrary = require(game:GetService("ReplicatedStorage"):WaitForChild("Saved"):WaitForChild("Library1"))
+
+local window = UILibrary.new({
+	Title = "Minimal UI",
+	Theme = "Dark",
+	ToggleKey = Enum.KeyCode.RightShift,
+})
+
+local log = window:AddLog({
+	Title = "Output Log",
+	AutoInfo = true,
+	InfoText = "Minimal UI loaded",
+	Mirror = false,
+	ToggleKey = Enum.KeyCode.LeftControl,
+})
+
+local mainTab = window:AddTab("Main")
+
+local general = mainTab:AddCategory("General")
+general:AddTitle("General")
+general:AddSubTitle("Basic character controls")
+general:AddTextInfo("Press <b>RightShift</b> to hide or show this window.")
+
+general:AddToggle({
+	Name = "Auto Sprint",
+	Default = false,
+	Callback = function(state)
+		log:Print("Toggled:", state)
+	end,
+})
+
+general:AddSlider({
+	Name = "WalkSpeed",
+	Min = 8,
+	Max = 50,
+	Default = 16,
+	Step = 1,
+	Callback = function(value)
+		log:Print("Slider:", value)
+	end,
+})
+
+general:AddStepper({
+	Name = "Jump Power",
+	Min = 25,
+	Max = 150,
+	Step = 5,
+	Default = 50,
+	Callback = function(value)
+		log:Print("Stepper:", value)
+	end,
+})
+
+local actions = mainTab:AddCategory("Actions")
+actions:AddTitle("Actions")
+actions:AddSubTitle("Buttons and dropdown combinations")
+
+actions:AddButton({
+	Name = "Print Message",
+	ButtonText = "Run",
+	Callback = function()
+		log:Warn("Button pressed")
+	end,
+})
+
+actions:AddButton({
+	Name = "Notification Test",
+	ButtonText = "Spawn",
+	Callback = function()
+		log:Success("Button pressed")
+	end,
+})
+
+window:AddNoti({
+	Name = "Triggered",
+	SubHead = "Notification",
+	Notes = "The Button has been pressed. abaudhsuhdhsn bdxhvcdcndjnjcbdhgvfv",
+	Time = 5,
+	Position = "MiddleRight",
+	Parent = "Notification Test"
+})
+
+actions:AddConfirmButton({
+	Name = "Reset Character",
+	ButtonText = "Reset",
+	Callback = function()
+		log:Success("Confirmed Press!")
+	end,
+})
+
+actions:AddDropdown({
+	Name = "Team",
+	Options = { "Red", "Blue", "Green", "Yellow" },
+	Default = "Red",
+	Callback = function(option)
+		log:Print("Team", option)
+	end,
+})
+
+actions:AddDropdownToggle({
+	Name = "Highlight",
+	Options = { "Players", "NPCs", "Items" },
+	Default = "Players",
+	DefaultToggle = false,
+	Callback = function(option, state)
+		log:Print("Highlight", option, state)
+	end,
+})
+
+actions:AddDropdownButton({
+	Name = "Teleport",
+	Options = { "Spawn", "Lobby", "Arena" },
+	Default = "Spawn",
+	ButtonText = "Go",
+	Callback = function(option)
+		log:Print("Teleport to", option)
+		log:Success("Teleport finished")
+	end,
+})
+
+local multi = mainTab:AddCategory("Multiple")
+multi:AddTitle("Multiple")
+multi:AddSubTitle("Multi select and textbox")
+
+multi:AddMultiDropdown({
+	Name = "Targets",
+	Options = { "Players", "NPCs", "Items", "Doors" },
+	Default = { "Players" },
+	Callback = function(values)
+		log:Print("Targets", table.concat(values, ", "))
+	end,
+})
+
+multi:AddMultiDropdownToggle({
+	Name = "Highlight",
+	Options = { "Players", "NPCs", "Items", "Doors" },
+	Default = { "Players" },
+	DefaultToggle = false,
+	Callback = function(values, state)
+		log:Error("Highlight", table.concat(values, ", "), state)
+	end,
+})
+
+multi:AddMultiDropdownButton({
+	Name = "Collect",
+	Options = { "Coins", "Gems", "Keys", "Chests" },
+	Default = { "Coins" },
+	ButtonText = "Go",
+	Callback = function(values)
+		log:Success("Collect", table.concat(values, ", "))
+	end,
+})
+
+multi:AddTextbox({
+	Name = "Message",
+	Placeholder = "Type a message...",
+	ButtonText = "Send",
+	ClearOnSubmit = true,
+	Callback = function(text)
+		log:Info("Sent: " .. text)
+	end,
+})
+
+local profileTab = window:AddTab("Account")
+profileTab:CreateProfile()
+
+local settingsTab = window:AddTab("Settings")
+local appearance = settingsTab:AddCategory("Appearance")
+appearance:AddTitle("Appearance")
+appearance:AddSubTitle("Pick a theme")
+appearance:AddThemeSelector()
+
+window:AddColor({
+	Name = "Accent Color",
+	Type = "Wheel",
+	Default = Color3.fromRGB(88, 140, 255),
+	Target = "Theme",
+	Parent = "Appearance",
+})
