@@ -972,6 +972,11 @@ function Category:_dropdown(config, reserve, onSelect)
 	local checks = {}
 	local paddings = {}
 	local api = {}
+	local defaultValue = multi and table.clone(config.Default or {}) or config.Default
+	local dropdownName = config.Name or "Dropdown"
+	self.Dropdowns = self.Dropdowns or {}
+	self.Dropdowns[dropdownName] = self.Dropdowns[dropdownName] or {}
+	table.insert(self.Dropdowns[dropdownName], api)
 
 	local row = self:_row(36)
 	row.ClipsDescendants = true
@@ -1120,9 +1125,9 @@ function Category:_dropdown(config, reserve, onSelect)
 		end
 	end
 
-	local function choose(option, silent)
+	local function choose(option, silent, animate)
 		selected = option
-		updateLabel(not silent)
+		updateLabel(animate == nil and not silent or animate)
 		refreshItems()
 		if not silent and onSelect then
 			task.spawn(onSelect, option)
@@ -1138,14 +1143,14 @@ function Category:_dropdown(config, reserve, onSelect)
 		end
 	end
 
-	local function setList(values, silent)
+	local function setList(values, silent, animate)
 		chosen = {}
 		for _, option in ipairs(values or {}) do
 			if table.find(options, option) then
 				chosen[option] = true
 			end
 		end
-		updateLabel(not silent)
+		updateLabel(animate == nil and not silent or animate)
 		refreshItems()
 		if not silent and onSelect then
 			task.spawn(onSelect, selectedList())
@@ -1221,6 +1226,20 @@ function Category:_dropdown(config, reserve, onSelect)
 		end
 		return selected
 	end
+
+	function api.reset()
+		if multi then
+			setList(table.clone(defaultValue), true, true)
+		elseif defaultValue ~= nil and not table.find(options, defaultValue) then
+			choose(nil, true, true)
+		else
+			choose(defaultValue, true, true)
+		end
+		if isOpen then
+			setOpen(false)
+		end
+	end
+	api.Reset = api.reset
 
 	function api.Close()
 		if isOpen then
@@ -1539,6 +1558,21 @@ function Category:AddDropdownToggle(config)
 	end, false)
 	api.SetState = switch.Set
 	api.GetState = switch.Get
+	local baseReset = api.reset
+	local function reset()
+		local old = previous
+		previous = config.Default
+		baseReset()
+		local wanted = config.DefaultToggle == true
+		if switch.Get() ~= wanted then
+			switch.Set(wanted, true)
+			if not wanted and config.OnReset then
+				config.OnReset(old)
+			end
+		end
+	end
+	api.reset = reset
+	api.Reset = reset
 	return api
 end
 
@@ -1739,6 +1773,21 @@ function Category:AddMultiDropdownToggle(config)
 	end, false)
 	api.SetState = switch.Set
 	api.GetState = switch.Get
+	local baseReset = api.reset
+	local function reset()
+		local old = previous
+		previous = table.clone(config.Default or {})
+		baseReset()
+		local wanted = config.DefaultToggle == true
+		if switch.Get() ~= wanted then
+			switch.Set(wanted, true)
+			if not wanted and config.OnReset then
+				config.OnReset(old)
+			end
+		end
+	end
+	api.reset = reset
+	api.Reset = reset
 	return api
 end
 
@@ -1828,14 +1877,23 @@ end
 function Category:AddThemeSelector(config)
 	config = config or {}
 	local window = self.Window
-	return self:AddDropdown({
+	local initial = window.ThemeName
+	local api = self:AddDropdown({
 		Name = config.Name or "Theme",
 		Options = themeNames(),
-		Default = window.ThemeName,
+		Default = initial,
 		Callback = function(name)
 			window:SetTheme(name)
 		end,
 	})
+	local baseReset = api.reset
+	local function reset()
+		baseReset()
+		window:SetTheme(initial)
+	end
+	api.reset = reset
+	api.Reset = reset
+	return api
 end
 
 -- LOG -----------------------------------------------------------------------
@@ -2313,7 +2371,7 @@ function Library:_showNoti(config)
 	local line = stroke(window, card)
 	line.Transparency = 1
 	local cardScale = create("UIScale", { Scale = 1 }, card)
-	
+
 	card.AnchorPoint = Vector2.new(
 		info.Align == Enum.HorizontalAlignment.Left and 0 or (info.Align == Enum.HorizontalAlignment.Right and 1 or 0.5),
 		0.5
@@ -2550,6 +2608,29 @@ end
 function Library:GetColor(target)
 	return self.Colors and self.Colors[tostring(target)]
 end
+
+function Category:reset(name)
+	local groups = self.Dropdowns or {}
+	if name == nil then
+		for _, list in pairs(groups) do
+			for _, api in ipairs(list) do
+				api.reset()
+			end
+		end
+		return true
+	end
+	local list = groups[tostring(name)]
+	if not list then
+		warn("reset: no dropdown named '" .. tostring(name) .. "' in this category")
+		return false
+	end
+	for _, api in ipairs(list) do
+		api.reset()
+	end
+	return true
+end
+
+Category.Reset = Category.reset
 
 function Category:AddColor(config)
 	config = config or {}
