@@ -21,6 +21,9 @@ local NOTI_WIDTH = 280
 local NOTI_RADIUS = 8
 local NOTI_MARGIN = 16
 
+local TOP_HEIGHT = 38
+local SCREEN_MARGIN = 20
+
 Library.Themes = {
 	["Dark"] = {
 		Background = Color3.fromRGB(22, 22, 26),
@@ -234,6 +237,8 @@ function Library.new(config)
 	self.CurrentDropdown = nil
 	self.Visible = false
 	self.Destroying = false
+	self.Minimized = false
+	self.Maximized = false
 	self.ThemeName = Library.Themes[config.Theme] and config.Theme or "Dark"
 	self.Theme = Library.Themes[self.ThemeName]
 	self.BaseTheme = self.Theme
@@ -248,11 +253,21 @@ function Library.new(config)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 	}, playerGui)
 
+	-- window size is tracked in pixels; the starting size is also the minimum
+	local requested = config.Size or UDim2.fromOffset(580, 380)
+	local screen = self:_viewport()
+	self.WindowSize = Vector2.new(
+		requested.X.Scale * screen.X + requested.X.Offset,
+		requested.Y.Scale * screen.Y + requested.Y.Offset
+	)
+	self.MinSize = self.WindowSize
+	self.WindowPosition = UDim2.fromScale(0.5, 0.5)
+
 	self.Main = create("CanvasGroup", {
 		Name = "Main",
 		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = config.Size or UDim2.fromOffset(580, 380),
+		Position = self.WindowPosition,
+		Size = UDim2.fromOffset(self.WindowSize.X, self.WindowSize.Y),
 		BorderSizePixel = 0,
 		ClipsDescendants = true,
 		GroupTransparency = 1,
@@ -262,10 +277,14 @@ function Library.new(config)
 	stroke(self, self.Main)
 	self.Scale = create("UIScale", { Scale = shrink_size }, self.Main)
 
+	-- top bar has a solid background and sits above the body,
+	-- so the body can slide up behind it when minimizing
 	local top = create("Frame", {
-		Size = UDim2.new(1, 0, 0, 38),
-		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, TOP_HEIGHT),
+		BorderSizePixel = 0,
+		ZIndex = 2,
 	}, self.Main)
+	bind(self, top, "BackgroundColor3", "Background")
 
 	local topLine = create("Frame", {
 		Size = UDim2.new(0, 0, 0, 1),
@@ -281,11 +300,12 @@ function Library.new(config)
 	local title = create("TextLabel", {
 		BackgroundTransparency = 1,
 		Position = UDim2.fromOffset(4, 0),
-		Size = UDim2.new(1, -60, 1, 0),
+		Size = UDim2.new(1, -130, 1, 0),
 		Text = config.Title or "Minimal UI",
 		Font = Enum.Font.GothamBold,
 		TextSize = 14,
 		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextTransparency = 1,
 	}, top)
 	bind(self, title, "TextColor3", "Text")
@@ -313,41 +333,103 @@ function Library.new(config)
 		self:Destroy()
 	end)
 
-	local dragging = false
-	local dragStart
-	local startPosition
+	-- MINIMIZE / MAXIMIZE BUTTONS ----------------------------------------------
 
-	top.InputBegan:Connect(function(input)
-		if isPointer(input) then
-			dragging = true
-			dragStart = input.Position
-			startPosition = self.Main.Position
+	local function topButton(x)
+		local button = create("TextButton", {
+			BackgroundTransparency = 1,
+			Position = UDim2.new(1, x, 0, 0),
+			Size = UDim2.fromOffset(38, 38),
+			Text = "",
+			AutoButtonColor = false,
+		}, top)
+		pressable(button)
+		return button
+	end
+
+	local function hoverIcon(button, parts)
+		local function paint(key)
+			for _, part in ipairs(parts) do
+				tween(part[1], { [part[2]] = self.Theme[key] }, 0.2)
+			end
 		end
+		button.MouseEnter:Connect(function()
+			paint("Text")
+		end)
+		button.MouseLeave:Connect(function()
+			paint("SubText")
+		end)
+	end
+
+	-- minimize icon: a flat bar
+	local minimizeButton = topButton(-114)
+	local minimizeIcon = create("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(11, 2),
+		BorderSizePixel = 0,
+	}, minimizeButton)
+	bind(self, minimizeIcon, "BackgroundColor3", "SubText")
+	corner(minimizeIcon, 1)
+	hoverIcon(minimizeButton, { { minimizeIcon, "BackgroundColor3" } })
+
+	-- maximize icon: one square, turns into two stacked squares when maximized
+	local maximizeButton = topButton(-76)
+	local function square(zIndex, filled)
+		local frame = create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(10, 10),
+			BorderSizePixel = 0,
+			BackgroundTransparency = filled and 0 or 1,
+			ZIndex = zIndex,
+		}, maximizeButton)
+		if filled then
+			bind(self, frame, "BackgroundColor3", "Background")
+		end
+		corner(frame, 2)
+		local outline = create("UIStroke", {
+			Thickness = 1.5,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}, frame)
+		bind(self, outline, "Color", "SubText")
+		return frame, outline
+	end
+	local backSquare, backOutline = square(1, false)
+	local frontSquare, frontOutline = square(2, true)
+	backSquare.Size = UDim2.fromOffset(8, 8)
+	backOutline.Transparency = 1
+	hoverIcon(maximizeButton, { { frontOutline, "Color" }, { backOutline, "Color" } })
+
+	self._refreshWindowIcons = function()
+		local maximized = self.Maximized
+		tween(frontSquare, {
+			Size = maximized and UDim2.fromOffset(8, 8) or UDim2.fromOffset(10, 10),
+			Position = UDim2.new(0.5, maximized and -2 or 0, 0.5, maximized and 2 or 0),
+		}, 0.3, Style.Back)
+		tween(backSquare, {
+			Position = UDim2.new(0.5, maximized and 2 or 0, 0.5, maximized and -2 or 0),
+		}, 0.3, Style.Back)
+		tween(backOutline, { Transparency = maximized and 0 or 1 }, 0.2)
+		-- the bar shrinks a little while minimized, as a hint that it restores
+		tween(minimizeIcon, { Size = UDim2.fromOffset(self.Minimized and 7 or 11, 2) }, 0.25, Style.Back)
+	end
+
+	minimizeButton.Activated:Connect(function()
+		self:SetMinimized(not self.Minimized)
+	end)
+	maximizeButton.Activated:Connect(function()
+		self:SetMaximized(not self.Maximized)
 	end)
 
-	self:_connect(UserInputService.InputChanged, function(input)
-		if dragging and isMove(input) then
-			smoothMove(self.Main, startPosition, input.Position - dragStart)
-		end
-	end)
-
-	self:_connect(UserInputService.InputEnded, function(input)
-		if isPointer(input) then
-			dragging = false
-		end
-	end)
-
-	self:_connect(UserInputService.InputBegan, function(input, processed)
-		if not processed and input.KeyCode == self.ToggleKey then
-			self:Toggle()
-		end
-	end)
+	-- BODY ---------------------------------------------------------------------
 
 	local body = create("Frame", {
-		Position = UDim2.fromOffset(0, 38),
-		Size = UDim2.new(1, 0, 1, -38),
+		Position = UDim2.fromOffset(0, TOP_HEIGHT),
+		Size = UDim2.new(1, 0, 0, self.WindowSize.Y - TOP_HEIGHT),
 		BackgroundTransparency = 1,
 	}, self.Main)
+	self.Body = body
 
 	self.Sidebar = create("Frame", {
 		Size = UDim2.new(0, 140, 1, 0),
@@ -380,6 +462,118 @@ function Library.new(config)
 		BackgroundTransparency = 1,
 	}, body)
 
+	-- RESIZE GRIP (bottom-right corner) ------------------------------------------
+
+	self.Grip = create("TextButton", {
+		Name = "ResizeGrip",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -2, 1, -2),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 5,
+	}, self.Main)
+	self.GripDots = {}
+	for _, spot in ipairs({ { 12, 12 }, { 8, 12 }, { 4, 12 }, { 12, 8 }, { 8, 8 }, { 12, 4 } }) do
+		local dot = create("Frame", {
+			Position = UDim2.fromOffset(spot[1], spot[2]),
+			Size = UDim2.fromOffset(2, 2),
+			BorderSizePixel = 0,
+		}, self.Grip)
+		bind(self, dot, "BackgroundColor3", "SubText")
+		corner(dot, 1)
+		table.insert(self.GripDots, dot)
+	end
+
+	local resizing = false
+	local resizeStart, startSize, startWindowPosition
+
+	local function paintGrip(key)
+		for _, dot in ipairs(self.GripDots) do
+			tween(dot, { BackgroundColor3 = self.Theme[key] }, 0.15)
+		end
+	end
+	self.Grip.MouseEnter:Connect(function()
+		paintGrip("Accent")
+	end)
+	self.Grip.MouseLeave:Connect(function()
+		if not resizing then
+			paintGrip("SubText")
+		end
+	end)
+
+	self.Grip.InputBegan:Connect(function(input)
+		if isPointer(input) and not self.Minimized and not self.Maximized then
+			resizing = true
+			resizeStart = input.Position
+			startSize = self.WindowSize
+			startWindowPosition = self.WindowPosition
+			paintGrip("Accent")
+		end
+	end)
+
+	-- DRAGGING + RESIZING ----------------------------------------------------------
+
+	local dragging = false
+	local dragStart
+	local startPosition
+
+	top.InputBegan:Connect(function(input)
+		if isPointer(input) and not self.Maximized then
+			dragging = true
+			dragStart = input.Position
+			startPosition = self.WindowPosition
+		end
+	end)
+
+	self:_connect(UserInputService.InputChanged, function(input)
+		if not isMove(input) then
+			return
+		end
+		if dragging then
+			local delta = input.Position - dragStart
+			self.WindowPosition = startPosition + UDim2.fromOffset(delta.X, delta.Y)
+			self:_layout(0.09, Style.Quad)
+		elseif resizing then
+			local delta = input.Position - resizeStart
+			local maxSize = self:_maxSize()
+			local newSize = Vector2.new(
+				math.clamp(startSize.X + delta.X, self.MinSize.X, maxSize.X),
+				math.clamp(startSize.Y + delta.Y, self.MinSize.Y, maxSize.Y)
+			)
+			local grow = newSize - startSize
+			self.WindowSize = newSize
+			-- window is centre-anchored, so shift by half the growth to keep the top-left corner pinned
+			self.WindowPosition = startWindowPosition + UDim2.fromOffset(grow.X / 2, grow.Y / 2)
+			self:_layout(0.06, Style.Quad)
+		end
+	end)
+
+	self:_connect(UserInputService.InputEnded, function(input)
+		if isPointer(input) then
+			dragging = false
+			if resizing then
+				resizing = false
+				paintGrip("SubText")
+			end
+		end
+	end)
+
+	self:_connect(UserInputService.InputBegan, function(input, processed)
+		if not processed and input.KeyCode == self.ToggleKey then
+			self:Toggle()
+		end
+	end)
+
+	-- keep a maximized window filling the screen when the screen size changes
+	self:_connect(self.Gui:GetPropertyChangedSignal("AbsoluteSize"), function()
+		if self.Maximized then
+			self:_layout(0)
+		end
+	end)
+
+	self:_layout(0)
 	self:_setVisible(true)
 
 	return self
@@ -389,6 +583,119 @@ function Library:_connect(signal, callback)
 	local connection = signal:Connect(callback)
 	table.insert(self.Connections, connection)
 	return connection
+end
+
+-- WINDOW STATE ---------------------------------------------------------------------
+
+function Library:_viewport()
+	local size = self.Gui.AbsoluteSize
+	if size.X < 1 or size.Y < 1 then
+		local camera = workspace.CurrentCamera
+		size = camera and camera.ViewportSize or Vector2.new(1280, 720)
+	end
+	return size
+end
+
+function Library:_maxSize()
+	local screen = self:_viewport() - Vector2.new(SCREEN_MARGIN * 2, SCREEN_MARGIN * 2)
+	return Vector2.new(math.max(screen.X, self.MinSize.X), math.max(screen.Y, self.MinSize.Y))
+end
+
+-- works out where the window and body should be for the current state, then moves them there
+function Library:_layout(duration, style)
+	local size, position
+	if self.Maximized then
+		size = self:_viewport()
+		position = UDim2.fromScale(0.5, 0.5)
+	else
+		size = self.WindowSize
+		position = self.WindowPosition
+	end
+
+	local bodyHeight = size.Y - TOP_HEIGHT
+	local height = self.Minimized and TOP_HEIGHT or size.Y
+	-- centre-anchored: lift by half the lost height so the top bar stays put
+	local lift = (size.Y - height) / 2
+
+	local mainGoal = {
+		Size = UDim2.fromOffset(size.X, height),
+		Position = position + UDim2.fromOffset(0, -lift),
+	}
+	-- when minimized, the body slides up until it sits completely behind the top bar
+	local bodyGoal = {
+		Size = UDim2.new(1, 0, 0, bodyHeight),
+		Position = UDim2.fromOffset(0, self.Minimized and (TOP_HEIGHT - bodyHeight) or TOP_HEIGHT),
+	}
+
+	if duration and duration > 0 then
+		tween(self.Main, mainGoal, duration, style or Style.Quint)
+		tween(self.Body, bodyGoal, duration, style or Style.Quint)
+	else
+		for key, value in pairs(mainGoal) do
+			self.Main[key] = value
+		end
+		for key, value in pairs(bodyGoal) do
+			self.Body[key] = value
+		end
+	end
+end
+
+function Library:_updateChrome()
+	if self._refreshWindowIcons then
+		self._refreshWindowIcons()
+	end
+
+	-- the resize grip only exists in the normal (restored) state
+	local showGrip = not self.Minimized and not self.Maximized
+	self._gripToken = (self._gripToken or 0) + 1
+	local token = self._gripToken
+	if showGrip then
+		task.delay(0.3, function()
+			if self._gripToken ~= token or not self.Grip.Parent then
+				return
+			end
+			self.Grip.Visible = true
+			for _, dot in ipairs(self.GripDots) do
+				dot.BackgroundTransparency = 1
+				tween(dot, { BackgroundTransparency = 0 }, 0.25)
+			end
+		end)
+	else
+		self.Grip.Visible = false
+	end
+end
+
+function Library:SetMinimized(state)
+	state = state == true
+	if self.Destroying or self.Minimized == state then
+		return
+	end
+	self.Minimized = state
+	if state and self.CurrentDropdown then
+		self.CurrentDropdown.Close()
+	end
+	self:_layout(0.35)
+	self:_updateChrome()
+end
+
+function Library:SetMaximized(state)
+	state = state == true
+	if self.Destroying or (self.Maximized == state and not self.Minimized) then
+		return
+	end
+	self.Maximized = state
+	-- maximizing or restoring always brings the body back down
+	self.Minimized = false
+	self:_layout(0.4)
+	self:_updateChrome()
+end
+
+function Library:ToggleMinimize()
+	self:SetMinimized(not self.Minimized)
+end
+
+function Library:ToggleMaximize()
+	self:SetMaximized(not self.Maximized)
 end
 
 function Library:_setVisible(state)
