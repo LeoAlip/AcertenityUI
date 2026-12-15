@@ -41,15 +41,15 @@ local SCREEN_MARGIN = 16
 local SIDEBAR_W = 132
 
 Library.Themes = {
-		["Dark"] = {
-		Background = Color3.fromRGB(17, 17, 19),
-		Element = Color3.fromRGB(24, 24, 27),
-		Hover = Color3.fromRGB(34, 34, 38),
-		Accent = Color3.fromRGB(242, 169, 59),
-		Text = Color3.fromRGB(231, 231, 233),
-		SubText = Color3.fromRGB(136, 136, 144),
-		Stroke = Color3.fromRGB(40, 40, 45),
-		Off = Color3.fromRGB(58, 58, 65),
+	["Dark"] = {
+		Background = Color3.fromRGB(13, 13, 13), -- #0D0D0D
+		Element = Color3.fromRGB(20, 20, 20), -- #141414
+		Hover = Color3.fromRGB(28, 28, 28),
+		Accent = Color3.fromRGB(229, 57, 53),
+		Text = Color3.fromRGB(230, 230, 230),
+		SubText = Color3.fromRGB(128, 128, 128),
+		Stroke = Color3.fromRGB(34, 34, 34), -- #222222
+		Off = Color3.fromRGB(51, 51, 51),
 	},
 	["Light"] = {
 		Background = Color3.fromRGB(244, 244, 242),
@@ -254,6 +254,119 @@ local function popIn(button)
 	tween(button, { BackgroundTransparency = 0, TextTransparency = 0 }, MOTION.Base)
 end
 
+-- TEXT + ICON HELPERS --------------------------------------------------------
+
+local function titleCase(text)
+	return (tostring(text):lower():gsub("(%a)([%w']*)", function(first, rest)
+		return first:upper() .. rest
+	end))
+end
+
+local function looksNumeric(value)
+	return tonumber(value) ~= nil or tostring(value):match("^%d") ~= nil
+end
+
+-- 16px monochrome line icons, drawn from frames so they follow the theme
+local function iconBox(host, x, y, w, h, radius)
+	local frame = create("Frame", {
+		Position = UDim2.fromOffset(x, y),
+		Size = UDim2.fromOffset(w, h),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+	}, host)
+	if radius then
+		corner(frame, radius)
+	end
+	return frame
+end
+
+local function iconOutline(frame, add)
+	local line = create("UIStroke", {
+		Thickness = 1.25,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, frame)
+	add(line, "Color")
+end
+
+local function iconFill(host, add, x, y, w, h)
+	local frame = iconBox(host, x, y, w, h)
+	frame.BackgroundTransparency = 0
+	add(frame, "BackgroundColor3")
+	return frame
+end
+
+local ICON_SHAPES = {
+	user = function(host, add)
+		iconOutline(iconBox(host, 5, 1, 6, 6, 3), add)
+		iconOutline(iconBox(host, 2, 9, 12, 6, 5), add)
+	end,
+	settings = function(host, add, window)
+		for _, row in ipairs({ { 3, 9 }, { 8, 3 }, { 13, 10 } }) do
+			iconFill(host, add, 1, row[1], 14, 1)
+			local knob = iconBox(host, row[2], row[1] - 2, 5, 5, 3)
+			knob.BackgroundTransparency = 0
+			bind(window, knob, "BackgroundColor3", "Background")
+			iconOutline(knob, add)
+		end
+	end,
+	info = function(host, add)
+		iconOutline(iconBox(host, 1, 1, 14, 14, 7), add)
+		iconFill(host, add, 7, 4, 2, 2)
+		iconFill(host, add, 7, 7, 2, 5)
+	end,
+	grid = function(host, add)
+		for _, spot in ipairs({ { 1, 1 }, { 9, 1 }, { 1, 9 }, { 9, 9 } }) do
+			iconOutline(iconBox(host, spot[1], spot[2], 6, 6, 1), add)
+		end
+	end,
+}
+
+local function guessIcon(name)
+	name = tostring(name):lower()
+	if name:find("profile") or name:find("user") or name:find("account") then
+		return "user"
+	elseif name:find("setting") or name:find("config") or name:find("option") then
+		return "settings"
+	elseif name:find("info") or name:find("about") or name:find("log") then
+		return "info"
+	end
+	return "grid"
+end
+
+-- returns a function that recolours the icon
+local function buildIcon(window, parent, icon, name)
+	local host = create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, SPACE.M, 0.5, 0),
+		Size = UDim2.fromOffset(16, 16),
+		BackgroundTransparency = 1,
+	}, parent)
+
+	local painted = {}
+	local function add(inst, prop)
+		inst[prop] = window.Theme.SubText
+		table.insert(painted, { inst, prop })
+	end
+
+	if type(icon) == "number" or (type(icon) == "string" and icon:find("rbxasset")) then
+		local image = create("ImageLabel", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Image = type(icon) == "number" and ("rbxassetid://" .. icon) or icon,
+		}, host)
+		add(image, "ImageColor3")
+	else
+		local shape = ICON_SHAPES[icon or guessIcon(name)] or ICON_SHAPES.grid
+		shape(host, add, window)
+	end
+
+	return function(color, duration)
+		for _, part in ipairs(painted) do
+			tween(part[1], { [part[2]] = color }, duration or MOTION.Fast)
+		end
+	end
+end
+
 local function smoothMove(frame, startPosition, delta)
 	tween(frame, {
 		Position = UDim2.new(
@@ -312,7 +425,6 @@ function Library.new(config)
 		GroupTransparency = 1,
 	}, self.Gui)
 	bind(self, self.Main, "BackgroundColor3", "Background")
-	corner(self.Main, 8)
 	stroke(self, self.Main)
 	self.Scale = create("UIScale", { Scale = shrink_size }, self.Main)
 	corner(self.Main, RADIUS.Window)
@@ -465,10 +577,11 @@ function Library.new(config)
 		Size = UDim2.new(0, SIDEBAR_W, 1, 0),
 		BackgroundTransparency = 1,
 	}, body)
+	-- flush left so the active marker sits on the sidebar's edge
 	create("UIPadding", {
 		PaddingTop = UDim.new(0, SPACE.S),
 		PaddingBottom = UDim.new(0, SPACE.S),
-		PaddingLeft = UDim.new(0, SPACE.S),
+		PaddingLeft = UDim.new(0, 0),
 		PaddingRight = UDim.new(0, SPACE.S),
 	}, self.Sidebar)
 	create("UIListLayout", {
@@ -801,8 +914,9 @@ end
 
 -- TABS ----------------------------------------------------------------------
 
-function Library:AddTab(name)
+function Library:AddTab(name, icon)
 	local window = self
+	name = titleCase(name)
 	local tab = setmetatable({
 		Window = window,
 		Categories = {},
@@ -811,22 +925,21 @@ function Library:AddTab(name)
 	}, Tab)
 
 	tab.Button = create("TextButton", {
-		Size = UDim2.new(1, 0, 0, 32),
+		Size = UDim2.new(1, 0, 0, 30),
 		Text = "",
 		AutoButtonColor = false,
 		BorderSizePixel = 0,
-		BackgroundTransparency = 1,
+		BackgroundTransparency = 1, -- never filled
 		LayoutOrder = #window.Tabs + 1,
 	}, window.Sidebar)
-	bind(window, tab.Button, "BackgroundColor3", "Element")
-	corner(tab.Button, 6)
 	pressable(tab.Button)
 
-	-- label is fixed in place; selection is shown by color + a 2px marker
+	tab.PaintIcon = buildIcon(window, tab.Button, icon, name)
+
 	tab.Label = create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(SPACE.M, 0),
-		Size = UDim2.new(1, -SPACE.M, 1, 0),
+		Position = UDim2.fromOffset(SPACE.M + 16 + SPACE.S, 0),
+		Size = UDim2.new(1, -(SPACE.M + 16 + SPACE.S), 1, 0),
 		Text = name,
 		Font = Enum.Font.GothamMedium,
 		TextSize = TEXT.Label,
@@ -834,14 +947,14 @@ function Library:AddTab(name)
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, tab.Button)
 
+	-- the only active-state marker: a 2px left border
 	tab.Indicator = create("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.fromOffset(2, 0),
+		Size = UDim2.new(0, 2, 0, 0),
 		BorderSizePixel = 0,
 	}, tab.Button)
 	bind(window, tab.Indicator, "BackgroundColor3", "Accent")
-	corner(tab.Indicator, 2)
 
 	tab.Content = create("CanvasGroup", {
 		Size = UDim2.fromScale(1, 1),
@@ -884,19 +997,22 @@ function Library:AddTab(name)
 		end
 		tab.Shown = active
 
-		tween(tab.Button, { BackgroundTransparency = active and 0 or 1 }, MOTION.Fast)
-		tween(tab.Label, { TextColor3 = active and window.Theme.Text or window.Theme.SubText }, MOTION.Fast)
-		tween(tab.Indicator, { Size = UDim2.fromOffset(2, active and 14 or 0) }, MOTION.Base)
+		local color = active and window.Theme.Text or window.Theme.SubText
+		tween(tab.Label, { TextColor3 = color }, MOTION.Fast)
+		tab.PaintIcon(color)
+		tween(tab.Indicator, { Size = UDim2.new(0, 2, active and 1 or 0, 0) }, MOTION.Base)
 	end
 
 	tab.Button.MouseEnter:Connect(function()
 		if window.ActiveTab ~= tab then
-			tween(tab.Button, { BackgroundTransparency = 0.55 }, MOTION.Fast)
+			tween(tab.Label, { TextColor3 = window.Theme.Text }, MOTION.Fast)
+			tab.PaintIcon(window.Theme.Text)
 		end
 	end)
 	tab.Button.MouseLeave:Connect(function()
 		if window.ActiveTab ~= tab then
-			tween(tab.Button, { BackgroundTransparency = 1 }, MOTION.Fast)
+			tween(tab.Label, { TextColor3 = window.Theme.SubText }, MOTION.Fast)
+			tab.PaintIcon(window.Theme.SubText)
 		end
 	end)
 
@@ -955,14 +1071,6 @@ function Tab:AddCategory(name)
 		PaddingRight = UDim.new(0, 10),
 	}, category.Button)
 
-	category.Underline = create("Frame", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 1, -2),
-		Size = UDim2.new(0, 0, 0, 2),
-		BorderSizePixel = 0,
-	}, category.Button)
-	bind(window, category.Underline, "BackgroundColor3", "Accent")
-
 	category.Page = create("ScrollingFrame", {
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
@@ -974,24 +1082,22 @@ function Tab:AddCategory(name)
 	}, tab.Pages)
 	bind(window, category.Page, "ScrollBarImageColor3", "Off")
 	create("UIListLayout", {
-		Padding = UDim.new(0, 8),
+		Padding = UDim.new(0, 6),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, category.Page)
 	create("UIPadding", {
-		PaddingTop = UDim.new(0, 12),
-		PaddingBottom = UDim.new(0, 12),
+		PaddingTop = UDim.new(0, 8),
+		PaddingBottom = UDim.new(0, 8),
 		PaddingLeft = UDim.new(0, 12),
 		PaddingRight = UDim.new(0, 14),
 	}, category.Page)
 
-	-- replays the staggered entrance of every row on the page
+	-- active category is shown by text color only (no underline)
 	category.Refresh = function()
 		local active = tab.ActiveCategory == category
 		category.Page.Visible = active
 		category.Shown = active
-
 		tween(category.Button, { TextColor3 = active and window.Theme.Text or window.Theme.SubText }, MOTION.Fast)
-		tween(category.Underline, { Size = UDim2.new(active and 1 or 0, 0, 0, 2) }, MOTION.Base)
 	end
 
 	category.Button.MouseEnter:Connect(function()
@@ -1027,16 +1133,17 @@ function Tab:CreateProfile(config)
 	local player = config.Player or Players.LocalPlayer
 	local category = self:AddCategory(config.Name or "Profile")
 
-	local card = category:_row(84)
+	-- identity header (tightened)
+	local card = category:_row(72)
 
 	local avatar = create("ImageLabel", {
 		Position = UDim2.fromOffset(12, 12),
-		Size = UDim2.fromOffset(60, 60),
+		Size = UDim2.fromOffset(48, 48),
 		BorderSizePixel = 0,
 		ImageTransparency = 1,
 	}, card)
 	bind(window, avatar, "BackgroundColor3", "Hover")
-	corner(avatar, 30)
+	corner(avatar, 24)
 
 	task.spawn(function()
 		local ok, image = pcall(function()
@@ -1054,11 +1161,11 @@ function Tab:CreateProfile(config)
 
 	local displayName = create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(84, 20),
-		Size = UDim2.new(1, -96, 0, 22),
+		Position = UDim2.fromOffset(72, 14),
+		Size = UDim2.new(1, -84, 0, 22),
 		Text = player.DisplayName,
 		Font = Enum.Font.GothamBold,
-		TextSize = 16,
+		TextSize = TEXT.Title,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, card)
@@ -1066,39 +1173,143 @@ function Tab:CreateProfile(config)
 
 	local username = create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(84, 44),
-		Size = UDim2.new(1, -96, 0, 18),
+		Position = UDim2.fromOffset(72, 36),
+		Size = UDim2.new(1, -84, 0, 18),
 		Text = "@" .. player.Name,
 		Font = Enum.Font.Gotham,
-		TextSize = 12,
+		TextSize = TEXT.Body,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, card)
 	bind(window, username, "TextColor3", "SubText")
 
-	local function infoRow(name, value)
-		local row = category:_row(32)
-		category:_label(row, name, UDim2.new(0.5, -12, 1, 0), UDim2.fromOffset(12, 0))
-		local valueLabel = create("TextLabel", {
-			BackgroundTransparency = 1,
-			Position = UDim2.fromScale(0.5, 0),
-			Size = UDim2.new(0.5, -12, 1, 0),
-			Text = tostring(value),
-			Font = Enum.Font.Gotham,
-			TextSize = 12,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}, row)
-		bind(window, valueLabel, "TextColor3", "SubText")
+	-- grouped stats: one card, 1px internal dividers --------------------------
+	local ROW_H = 30
+	local approximateCreationDate = os.time() - (player.AccountAge * 86400)
+
+	local stats = {
+		{ Name = "Account Age", Value = Howmanydays(approximateCreationDate) .. " days" },
+		{ Name = "User ID", Value = player.UserId, Copy = true },
+		{ Name = "Membership", Value = player.MembershipType.Name },
+	}
+	for _, field in ipairs(config.Fields or {}) do
+		table.insert(stats, { Name = field.Name, Value = field.Value, Copy = field.Copy })
 	end
 
-	local approximateCreationDate = os.time() - (player.AccountAge * 86400)
-	infoRow("Account Age", Howmanydays(approximateCreationDate) .. " days")
-	infoRow("User ID", player.UserId)
-	infoRow("Membership", player.MembershipType.Name)
+	local group = category:_row(#stats * ROW_H + (#stats - 1))
 
-	for _, field in ipairs(config.Fields or {}) do
-		infoRow(field.Name, field.Value)
+	for index, stat in ipairs(stats) do
+		local top = (index - 1) * (ROW_H + 1)
+		local text = tostring(stat.Value)
+
+		if index > 1 then
+			local divider = create("Frame", {
+				Position = UDim2.fromOffset(0, top - 1),
+				Size = UDim2.new(1, 0, 0, 1),
+				BorderSizePixel = 0,
+			}, group)
+			bind(window, divider, "BackgroundColor3", "Stroke")
+		end
+
+		category:_label(group, stat.Name, UDim2.new(0.5, -12, 0, ROW_H), UDim2.fromOffset(12, top))
+
+		local rightInset = stat.Copy and 34 or 12
+		local valueBox = create(stat.Copy and "TextBox" or "TextLabel", {
+			BackgroundTransparency = 1,
+			Position = UDim2.new(0.5, 0, 0, top),
+			Size = UDim2.new(0.5, -rightInset, 0, ROW_H),
+			Text = text,
+			Font = looksNumeric(stat.Value) and Enum.Font.Code or Enum.Font.Gotham,
+			TextSize = TEXT.Body,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+		}, group)
+		bind(window, valueBox, "TextColor3", "SubText")
+
+		if stat.Copy then
+			valueBox.ClearTextOnFocus = false
+			valueBox.FocusLost:Connect(function()
+				valueBox.Text = text -- read-only in practice
+			end)
+
+			local copyButton = create("TextButton", {
+				Position = UDim2.new(1, -30, 0, top + 5),
+				Size = UDim2.fromOffset(20, 20),
+				BackgroundTransparency = 1,
+				Text = "",
+				AutoButtonColor = false,
+			}, group)
+
+			-- copy glyph: two overlapping outlined squares
+			local glyph = create("Frame", {
+				Size = UDim2.fromScale(1, 1),
+				BackgroundTransparency = 1,
+			}, copyButton)
+			local strokes = {}
+			local function sq(x, y, filled)
+				local frame = iconBox(glyph, x, y, 9, 9, 2)
+				if filled then
+					frame.BackgroundTransparency = 0
+					bind(window, frame, "BackgroundColor3", "Element")
+				end
+				local line = create("UIStroke", {
+					Thickness = 1.25,
+					ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+					Color = window.Theme.SubText,
+				}, frame)
+				table.insert(strokes, line)
+			end
+			sq(7, 3, false)
+			sq(3, 8, true)
+
+			local check = create("TextLabel", {
+				BackgroundTransparency = 1,
+				Size = UDim2.fromScale(1, 1),
+				Text = "✓",
+				Font = Enum.Font.GothamBold,
+				TextSize = 13,
+				TextColor3 = window.Theme.Success,
+				Visible = false,
+			}, copyButton)
+
+			local function paint(color)
+				for _, line in ipairs(strokes) do
+					tween(line, { Color = color }, 0.15)
+				end
+			end
+			copyButton.MouseEnter:Connect(function()
+				paint(window.Theme.Text)
+			end)
+			copyButton.MouseLeave:Connect(function()
+				paint(window.Theme.SubText)
+			end)
+
+			local busy = false
+			copyButton.Activated:Connect(function()
+				local clip = setclipboard or toclipboard
+				if clip then
+					pcall(clip, text)
+				else
+					-- no clipboard API: select the whole value so Ctrl+C works
+					valueBox:CaptureFocus()
+					valueBox.SelectionStart = 1
+					valueBox.CursorPosition = #valueBox.Text + 1
+				end
+				if busy then
+					return
+				end
+				busy = true
+				glyph.Visible = false
+				check.Visible = true
+				task.delay(1.2, function()
+					if copyButton.Parent then
+						check.Visible = false
+						glyph.Visible = true
+					end
+					busy = false
+				end)
+			end)
+		end
 	end
 
 	return category
@@ -1691,7 +1902,7 @@ function Category:AddSlider(config)
 		BackgroundTransparency = 1,
 		Position = UDim2.new(1, -92, 0, 8),
 		Size = UDim2.fromOffset(80, 16),
-		Font = Enum.Font.Gotham,
+		Font = Enum.Font.Code,
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Right,
 	}, row)
@@ -1980,7 +2191,7 @@ function Category:AddStepper(config)
 		Size = UDim2.fromOffset(52, 24),
 		BorderSizePixel = 0,
 		ClearTextOnFocus = false,
-		Font = Enum.Font.Gotham,
+		Font = Enum.Font.Code,
 		TextSize = 12,
 		Text = "",
 	}, row)
@@ -2504,6 +2715,8 @@ function Library:AddLog(config)
 	return api
 end
 
+-- NOTIFICATIONS -------------------------------------------------------------
+
 local notiPositions = {
 	TopRight = {
 		Anchor = Vector2.new(1, 0),
@@ -2675,7 +2888,9 @@ function Library:_showNoti(config)
 	)
 	card.Position = UDim2.new(
 		info.Align == Enum.HorizontalAlignment.Left and 0 or (info.Align == Enum.HorizontalAlignment.Right and 1 or 0.5),
-		0, 0.5, 0
+		0,
+		0.5,
+		0
 	)
 
 	local content = create("Frame", {
@@ -2875,6 +3090,8 @@ function Library:AddNoti(config)
 	}
 end
 
+-- COLOR PICKER ----------------------------------------------------------------
+
 local WHEEL_SEGMENTS = 120
 
 local function pointerPosition(window)
@@ -2888,7 +3105,8 @@ end
 function Library:SetAccent(color)
 	local theme = table.clone(self.BaseTheme)
 	theme.Accent = color
-    theme.AccentText = nil; finalize(theme)
+	theme.AccentText = nil
+	finalize(theme)
 	self.Theme = theme
 	for index = #self.Bindings, 1, -1 do
 		local binding = self.Bindings[index]
@@ -2956,7 +3174,7 @@ function Category:AddColor(config)
 		BackgroundTransparency = 1,
 		Position = UDim2.new(1, -104, 0, 8),
 		Size = UDim2.fromOffset(68, 16),
-		Font = Enum.Font.Gotham,
+		Font = Enum.Font.Code,
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Right,
 	}, row)
