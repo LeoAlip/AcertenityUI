@@ -12,7 +12,22 @@ Tab.__index = Tab
 local Category = {}
 Category.__index = Category
 
-local UI_FONT = Enum.Font.Nunito
+local FONT = {
+	Regular = Enum.Font.BuilderSans,
+	Medium = Enum.Font.BuilderSansMedium,
+	Bold = Enum.Font.BuilderSansBold,
+}
+local FONT_ALIAS = {
+	[Enum.Font.Gotham] = FONT.Regular,
+	[Enum.Font.GothamMedium] = FONT.Medium,
+	[Enum.Font.GothamBold] = FONT.Bold,
+	[Enum.Font.Nunito] = FONT.Regular,
+}
+local SPACE = { XS = 4, S = 8, M = 12, L = 16 }
+local RADIUS = { Control = 4, Surface = 6, Window = 8 }
+local TEXT = { Caption = 11, Body = 12, Label = 13, Title = 16 }
+local MOTION = { Fast = 0.12, Base = 0.2, Slow = 0.32 }
+local OPEN_SCALE = 0.96
 local Style = Enum.EasingStyle
 local Direction = Enum.EasingDirection
 local shrink_size = 0.001
@@ -21,29 +36,29 @@ local NOTI_WIDTH = 280
 local NOTI_RADIUS = 8
 local NOTI_MARGIN = 16
 
-local TOP_HEIGHT = 38
-local SCREEN_MARGIN = 20
+local TOP_HEIGHT = 34
+local SCREEN_MARGIN = 16
 
 Library.Themes = {
-	["Dark"] = {
-		Background = Color3.fromRGB(22, 22, 26),
-		Element = Color3.fromRGB(31, 31, 37),
-		Hover = Color3.fromRGB(42, 42, 50),
-		Accent = Color3.fromRGB(88, 140, 255),
-		Text = Color3.fromRGB(236, 236, 242),
-		SubText = Color3.fromRGB(140, 140, 154),
-		Stroke = Color3.fromRGB(46, 46, 54),
-		Off = Color3.fromRGB(68, 68, 80),
+		["Dark"] = {
+		Background = Color3.fromRGB(17, 17, 19),
+		Element = Color3.fromRGB(24, 24, 27),
+		Hover = Color3.fromRGB(34, 34, 38),
+		Accent = Color3.fromRGB(242, 169, 59),
+		Text = Color3.fromRGB(231, 231, 233),
+		SubText = Color3.fromRGB(136, 136, 144),
+		Stroke = Color3.fromRGB(40, 40, 45),
+		Off = Color3.fromRGB(58, 58, 65),
 	},
 	["Light"] = {
-		Background = Color3.fromRGB(246, 246, 248),
-		Element = Color3.fromRGB(255, 255, 255),
-		Hover = Color3.fromRGB(236, 236, 241),
-		Accent = Color3.fromRGB(64, 112, 235),
-		Text = Color3.fromRGB(28, 28, 34),
-		SubText = Color3.fromRGB(110, 110, 124),
-		Stroke = Color3.fromRGB(222, 222, 230),
-		Off = Color3.fromRGB(196, 196, 208),
+		Background = Color3.fromRGB(244, 244, 242),
+		Element = Color3.fromRGB(252, 252, 251),
+		Hover = Color3.fromRGB(234, 234, 231),
+		Accent = Color3.fromRGB(196, 102, 12),
+		Text = Color3.fromRGB(26, 26, 28),
+		SubText = Color3.fromRGB(108, 108, 114),
+		Stroke = Color3.fromRGB(222, 222, 218),
+		Off = Color3.fromRGB(192, 192, 188),
 	},
 	["Amethyst"] = {
 		Background = Color3.fromRGB(22, 16, 30),
@@ -87,12 +102,40 @@ Library.Themes = {
 	},
 }
 
+-- after the Library.Themes table
+local STATUS = {
+	Success = Color3.fromRGB(96, 200, 120),
+	Warn = Color3.fromRGB(240, 180, 60),
+	Danger = Color3.fromRGB(235, 87, 87),
+}
+
+local function luminance(c)
+	return 0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B
+end
+
+local function finalize(theme)
+	for key, color in pairs(STATUS) do
+		theme[key] = theme[key] or color
+	end
+	-- readable text on top of the accent, whatever the accent is
+	theme.AccentText = theme.AccentText
+		or (luminance(theme.Accent) > 0.55 and Color3.fromRGB(20, 16, 8) or Color3.new(1, 1, 1))
+	return theme
+end
+
+for _, theme in pairs(Library.Themes) do
+	finalize(theme)
+end
+
 function Library.AddTheme(name, colors)
 	local theme = {}
 	for key, value in pairs(Library.Themes.Dark) do
 		theme[key] = colors[key] or value
 	end
-	Library.Themes[name] = theme
+	if not colors.AccentText then
+		theme.AccentText = nil -- recompute from this theme's accent
+	end
+	Library.Themes[name] = finalize(theme)
 end
 
 local function themeNames()
@@ -107,8 +150,8 @@ end
 local function create(class, props, parent)
 	local inst = Instance.new(class)
 	for key, value in pairs(props) do
-		if key == "Font" and value ~= Enum.Font.Code then
-			value = UI_FONT
+		if key == "Font" then
+			value = FONT_ALIAS[value] or value -- Code and others pass through
 		end
 		inst[key] = value
 	end
@@ -119,7 +162,7 @@ local function create(class, props, parent)
 end
 
 local function tween(inst, props, duration, style, direction)
-	local info = TweenInfo.new(duration or 0.18, style or Style.Quint, direction or Direction.Out)
+	local info = TweenInfo.new(duration or MOTION.Base, style or Style.Quad, direction or Direction.Out)
 	local t = TweenService:Create(inst, info, props)
 	t:Play()
 	return t
@@ -194,10 +237,10 @@ end
 local function pressable(button)
 	local scale = create("UIScale", { Name = "Press", Scale = 1 }, button)
 	local function release()
-		tween(scale, { Scale = 1 }, 0.3, Style.Back)
+		tween(scale, { Scale = 1 }, MOTION.Base)
 	end
 	button.MouseButton1Down:Connect(function()
-		tween(scale, { Scale = 0.92 }, 0.08)
+		tween(scale, { Scale = 0.97 }, MOTION.Fast)
 	end)
 	button.MouseButton1Up:Connect(release)
 	button.MouseLeave:Connect(release)
@@ -205,14 +248,9 @@ local function pressable(button)
 end
 
 local function popIn(button)
-	local scale = button:FindFirstChild("Press")
 	button.BackgroundTransparency = 1
 	button.TextTransparency = 1
-	tween(button, { BackgroundTransparency = 0, TextTransparency = 0 }, 0.2)
-	if scale then
-		scale.Scale = 0.6
-		tween(scale, { Scale = 1 }, 0.35, Style.Back)
-	end
+	tween(button, { BackgroundTransparency = 0, TextTransparency = 0 }, MOTION.Base)
 end
 
 local function smoothMove(frame, startPosition, delta)
@@ -275,10 +313,9 @@ function Library.new(config)
 	bind(self, self.Main, "BackgroundColor3", "Background")
 	corner(self.Main, 8)
 	stroke(self, self.Main)
-	self.Scale = create("UIScale", { Scale = shrink_size }, self.Main)
+	self.Scale = create("UIScale", { Scale = OPEN_SCALE }, self.Main)
+	corner(self.Main, RADIUS.Window)
 
-	-- top bar has a solid background and sits above the body,
-	-- so the body can slide up behind it when minimizing
 	local top = create("Frame", {
 		Size = UDim2.new(1, 0, 0, TOP_HEIGHT),
 		BorderSizePixel = 0,
@@ -287,47 +324,39 @@ function Library.new(config)
 	bind(self, top, "BackgroundColor3", "Background")
 
 	local topLine = create("Frame", {
-		Size = UDim2.new(0, 0, 0, 1),
+		Size = UDim2.new(1, 0, 0, 1),
 		Position = UDim2.new(0, 0, 1, -1),
 		BorderSizePixel = 0,
 	}, top)
 	bind(self, topLine, "BackgroundColor3", "Stroke")
-	-- header line draws itself in
-	task.delay(0.15, function()
-		tween(topLine, { Size = UDim2.new(1, 0, 0, 1) }, 0.6)
-	end)
 
 	local title = create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(4, 0),
-		Size = UDim2.new(1, -130, 1, 0),
-		Text = config.Title or "Minimal UI",
+		Position = UDim2.fromOffset(SPACE.M + 2, 0),
+		Size = UDim2.new(1, -120, 1, 0),
+		Text = config.Title or config.Name or "Window",
 		Font = Enum.Font.GothamBold,
-		TextSize = 14,
+		TextSize = TEXT.Label,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextTransparency = 1,
 	}, top)
 	bind(self, title, "TextColor3", "Text")
-	task.delay(0.1, function()
-		tween(title, { TextTransparency = 0, Position = UDim2.fromOffset(14, 0) }, 0.5)
-	end)
 
 	local close = create("TextButton", {
 		BackgroundTransparency = 1,
-		Position = UDim2.new(1, -38, 0, 0),
-		Size = UDim2.fromOffset(38, 38),
+		Position = UDim2.new(1, -TOP_HEIGHT, 0, 0),
+		Size = UDim2.fromOffset(TOP_HEIGHT, TOP_HEIGHT),
 		Text = "×",
 		Font = Enum.Font.Gotham,
-		TextSize = 22,
+		TextSize = 20,
 		AutoButtonColor = false,
 	}, top)
 	bind(self, close, "TextColor3", "SubText")
 	close.MouseEnter:Connect(function()
-		tween(close, { TextColor3 = Color3.fromRGB(240, 90, 90), Rotation = 90 }, 0.25, Style.Back)
+		tween(close, { TextColor3 = self.Theme.Danger }, MOTION.Fast)
 	end)
 	close.MouseLeave:Connect(function()
-		tween(close, { TextColor3 = self.Theme.SubText, Rotation = 0 }, 0.25)
+		tween(close, { TextColor3 = self.Theme.SubText }, MOTION.Fast)
 	end)
 	close.Activated:Connect(function()
 		self:Destroy()
@@ -406,13 +435,13 @@ function Library.new(config)
 		tween(frontSquare, {
 			Size = maximized and UDim2.fromOffset(8, 8) or UDim2.fromOffset(10, 10),
 			Position = UDim2.new(0.5, maximized and -2 or 0, 0.5, maximized and 2 or 0),
-		}, 0.3, Style.Back)
+		}, 0.3, Style.Quad)
 		tween(backSquare, {
 			Position = UDim2.new(0.5, maximized and 2 or 0, 0.5, maximized and -2 or 0),
-		}, 0.3, Style.Back)
+		}, 0.3, Style.Quad)
 		tween(backOutline, { Transparency = maximized and 0 or 1 }, 0.2)
 		-- the bar shrinks a little while minimized, as a hint that it restores
-		tween(minimizeIcon, { Size = UDim2.fromOffset(self.Minimized and 7 or 11, 2) }, 0.25, Style.Back)
+		tween(minimizeIcon, { Size = UDim2.fromOffset(self.Minimized and 7 or 11, 2) }, 0.25, Style.Quad)
 	end
 
 	minimizeButton.Activated:Connect(function()
@@ -432,33 +461,30 @@ function Library.new(config)
 	self.Body = body
 
 	self.Sidebar = create("Frame", {
-		Size = UDim2.new(0, 140, 1, 0),
+		Size = UDim2.new(0, SIDEBAR_W, 1, 0),
 		BackgroundTransparency = 1,
 	}, body)
 	create("UIPadding", {
-		PaddingTop = UDim.new(0, 8),
-		PaddingBottom = UDim.new(0, 8),
-		PaddingLeft = UDim.new(0, 8),
-		PaddingRight = UDim.new(0, 8),
+		PaddingTop = UDim.new(0, SPACE.S),
+		PaddingBottom = UDim.new(0, SPACE.S),
+		PaddingLeft = UDim.new(0, SPACE.S),
+		PaddingRight = UDim.new(0, SPACE.S),
 	}, self.Sidebar)
 	create("UIListLayout", {
-		Padding = UDim.new(0, 4),
+		Padding = UDim.new(0, SPACE.XS),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, self.Sidebar)
 
 	local sideLine = create("Frame", {
-		Position = UDim2.fromOffset(140, 0),
-		Size = UDim2.new(0, 1, 0, 0),
+		Position = UDim2.fromOffset(SIDEBAR_W, 0),
+		Size = UDim2.new(0, 1, 1, 0),
 		BorderSizePixel = 0,
 	}, body)
 	bind(self, sideLine, "BackgroundColor3", "Stroke")
-	task.delay(0.2, function()
-		tween(sideLine, { Size = UDim2.new(0, 1, 1, 0) }, 0.6)
-	end)
 
 	self.Content = create("Frame", {
-		Position = UDim2.fromOffset(141, 0),
-		Size = UDim2.new(1, -141, 1, 0),
+		Position = UDim2.fromOffset(SIDEBAR_W + 1, 0),
+		Size = UDim2.new(1, -(SIDEBAR_W + 1), 1, 0),
 		BackgroundTransparency = 1,
 	}, body)
 
@@ -707,19 +733,13 @@ function Library:_setVisible(state)
 	local token = self._token
 
 	if state then
-		-- atom -> normal
 		self.Main.Visible = true
-		tween(self.Main, { GroupTransparency = 0 }, 0.2, Style.Quad)
-		tween(self.Scale, { Scale = 1 }, 0.5, Style.Back)
+		tween(self.Main, { GroupTransparency = 0 }, MOTION.Base)
+		tween(self.Scale, { Scale = 1 }, MOTION.Base, Style.Quint)
 	else
-		-- normal -> atom
-		tween(self.Scale, { Scale = shrink_size }, 0.4, Style.Back, Direction.In)
-		task.delay(0.2, function()
-			if self._token == token then
-				tween(self.Main, { GroupTransparency = 1 }, 0.2, Style.Quad)
-			end
-		end)
-		task.delay(0.41, function()
+		tween(self.Scale, { Scale = OPEN_SCALE }, MOTION.Fast)
+		tween(self.Main, { GroupTransparency = 1 }, MOTION.Fast)
+		task.delay(MOTION.Fast + 0.01, function()
 			if self._token == token and self.Main.Parent then
 				self.Main.Visible = false
 			end
@@ -760,7 +780,7 @@ function Library:Destroy()
 	for _, connection in ipairs(self.Connections) do
 		connection:Disconnect()
 	end
-	tween(self.Scale, { Scale = shrink_size }, 0.4, Style.Back, Direction.In)
+	tween(self.Scale, { Scale = shrink_size }, 0.4, Style.Quad, Direction.In)
 	task.delay(0.2, function()
 		if self.Main.Parent then
 			tween(self.Main, { GroupTransparency = 1 }, 0.2, Style.Quad)
@@ -801,13 +821,14 @@ function Library:AddTab(name)
 	corner(tab.Button, 6)
 	pressable(tab.Button)
 
+	-- label is fixed in place; selection is shown by color + a 2px marker
 	tab.Label = create("TextLabel", {
 		BackgroundTransparency = 1,
-		Position = UDim2.fromOffset(14, 0),
-		Size = UDim2.new(1, -14, 1, 0),
+		Position = UDim2.fromOffset(SPACE.M, 0),
+		Size = UDim2.new(1, -SPACE.M, 1, 0),
 		Text = name,
 		Font = Enum.Font.GothamMedium,
-		TextSize = 13,
+		TextSize = TEXT.Label,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, tab.Button)
@@ -815,7 +836,7 @@ function Library:AddTab(name)
 	tab.Indicator = create("Frame", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 0, 0.5, 0),
-		Size = UDim2.fromOffset(3, 0),
+		Size = UDim2.fromOffset(2, 0),
 		BorderSizePixel = 0,
 	}, tab.Button)
 	bind(window, tab.Indicator, "BackgroundColor3", "Accent")
@@ -856,34 +877,25 @@ function Library:AddTab(name)
 		if active and not tab.Shown then
 			tab.Content.Visible = true
 			tab.Content.GroupTransparency = 1
-			tab.Content.Position = UDim2.fromOffset(0, 14)
-			tween(tab.Content, { GroupTransparency = 0, Position = UDim2.new() }, 0.4)
-			if tab.ActiveCategory then
-				tab.ActiveCategory.Replay()
-			end
+			tween(tab.Content, { GroupTransparency = 0 }, MOTION.Base)
 		elseif not active then
 			tab.Content.Visible = false
 		end
 		tab.Shown = active
 
-		tween(tab.Button, { BackgroundTransparency = active and 0 or 1 }, 0.2)
-		tween(tab.Label, {
-			TextColor3 = active and window.Theme.Text or window.Theme.SubText,
-			Position = UDim2.fromOffset(active and 20 or 14, 0),
-		}, 0.25)
-		tween(tab.Indicator, { Size = UDim2.fromOffset(3, active and 16 or 0) }, 0.3, Style.Back)
+		tween(tab.Button, { BackgroundTransparency = active and 0 or 1 }, MOTION.Fast)
+		tween(tab.Label, { TextColor3 = active and window.Theme.Text or window.Theme.SubText }, MOTION.Fast)
+		tween(tab.Indicator, { Size = UDim2.fromOffset(2, active and 14 or 0) }, MOTION.Base)
 	end
 
 	tab.Button.MouseEnter:Connect(function()
 		if window.ActiveTab ~= tab then
-			tween(tab.Button, { BackgroundTransparency = 0.55 }, 0.15)
-			tween(tab.Label, { Position = UDim2.fromOffset(18, 0) }, 0.2)
+			tween(tab.Button, { BackgroundTransparency = 0.55 }, MOTION.Fast)
 		end
 	end)
 	tab.Button.MouseLeave:Connect(function()
 		if window.ActiveTab ~= tab then
-			tween(tab.Button, { BackgroundTransparency = 1 }, 0.15)
-			tween(tab.Label, { Position = UDim2.fromOffset(14, 0) }, 0.2)
+			tween(tab.Button, { BackgroundTransparency = 1 }, MOTION.Fast)
 		end
 	end)
 
@@ -972,36 +984,13 @@ function Tab:AddCategory(name)
 	}, category.Page)
 
 	-- replays the staggered entrance of every row on the page
-	category.Replay = function()
-		local items = {}
-		for _, child in ipairs(category.Page:GetChildren()) do
-			if child:IsA("GuiObject") then
-				table.insert(items, child)
-			end
-		end
-		table.sort(items, function(a, b)
-			return a.LayoutOrder < b.LayoutOrder
-		end)
-		for index, item in ipairs(items) do
-			appear(item, math.min((index - 1) * 0.04, 0.4))
-		end
-	end
-
 	category.Refresh = function()
 		local active = tab.ActiveCategory == category
-
-		if active and not category.Shown then
-			category.Page.Visible = true
-			category.Page.Position = UDim2.fromOffset(0, 14)
-			tween(category.Page, { Position = UDim2.new() }, 0.4)
-			category.Replay()
-		elseif not active then
-			category.Page.Visible = false
-		end
+		category.Page.Visible = active
 		category.Shown = active
 
-		tween(category.Button, { TextColor3 = active and window.Theme.Text or window.Theme.SubText }, 0.2)
-		tween(category.Underline, { Size = UDim2.new(active and 1 or 0, 0, 0, 2) }, 0.3, Style.Quint)
+		tween(category.Button, { TextColor3 = active and window.Theme.Text or window.Theme.SubText }, MOTION.Fast)
+		tween(category.Underline, { Size = UDim2.new(active and 1 or 0, 0, 0, 2) }, MOTION.Base)
 	end
 
 	category.Button.MouseEnter:Connect(function()
@@ -1224,11 +1213,11 @@ function Category:_switch(parent, default, onChange, fullRow)
 		local color = state and window.Theme.Accent or window.Theme.Off
 		if animate then
 			tween(track, { BackgroundColor3 = color }, 0.25)
-			tween(knob, { Position = position }, 0.35, Style.Back)
+			tween(knob, { Position = position }, 0.35, Style.Quad)
 			-- stretch the knob while it travels
 			tween(knob, { Size = UDim2.fromOffset(20, 14) }, 0.1)
 			task.delay(0.1, function()
-				tween(knob, { Size = UDim2.fromOffset(14, 14) }, 0.3, Style.Back)
+				tween(knob, { Size = UDim2.fromOffset(14, 14) }, 0.3, Style.Quad)
 			end)
 		else
 			track.BackgroundColor3 = color
@@ -1409,7 +1398,7 @@ function Category:_dropdown(config, reserve, onSelect)
 		isOpen = state
 		list.Size = UDim2.new(1, -16, 0, listHeight())
 		tween(row, { Size = UDim2.new(1, 0, 0, state and openHeight() or 36) }, 0.3)
-		tween(arrow, { Rotation = state and 180 or 0 }, 0.3, Style.Back)
+		tween(arrow, { Rotation = state and 180 or 0 }, 0.3, Style.Quad)
 		if state then
 			-- options cascade in
 			for index, option in ipairs(options) do
@@ -1742,7 +1731,7 @@ function Category:AddSlider(config)
 	local dragging = false
 
 	local function grow(size)
-		tween(knob, { Size = UDim2.fromOffset(size, size) }, 0.2, Style.Back)
+		tween(knob, { Size = UDim2.fromOffset(size, size) }, 0.2, Style.Quad)
 	end
 
 	local function show(newValue, duration)
@@ -2321,9 +2310,9 @@ function Library:AddLog(config)
 		if state then
 			frame.Visible = true
 			tween(frame, { GroupTransparency = 0 }, 0.2, Style.Quad)
-			tween(frameScale, { Scale = 1 }, 0.5, Style.Back)
+			tween(frameScale, { Scale = 1 }, 0.5, Style.Quad)
 		else
-			tween(frameScale, { Scale = shrink_size }, 0.4, Style.Back, Direction.In)
+			tween(frameScale, { Scale = shrink_size }, 0.4, Style.Quad, Direction.In)
 			task.delay(0.2, function()
 				if token == current then
 					tween(frame, { GroupTransparency = 1 }, 0.2, Style.Quad)
@@ -2772,7 +2761,7 @@ function Library:_showNoti(config)
 	}, card)
 	bind(window, closeButton, "TextColor3", "SubText")
 	closeButton.MouseEnter:Connect(function()
-		tween(closeButton, { TextColor3 = window.Theme.Text, Rotation = 90 }, 0.25, Style.Back)
+		tween(closeButton, { TextColor3 = window.Theme.Text, Rotation = 90 }, 0.25, Style.Quad)
 	end)
 	closeButton.MouseLeave:Connect(function()
 		tween(closeButton, { TextColor3 = window.Theme.SubText, Rotation = 0 }, 0.25)
@@ -2898,6 +2887,7 @@ end
 function Library:SetAccent(color)
 	local theme = table.clone(self.BaseTheme)
 	theme.Accent = color
+    theme.AccentText = nil; finalize(theme)
 	self.Theme = theme
 	for index = #self.Bindings, 1, -1 do
 		local binding = self.Bindings[index]
