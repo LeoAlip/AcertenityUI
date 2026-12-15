@@ -313,7 +313,7 @@ function Library.new(config)
 	bind(self, self.Main, "BackgroundColor3", "Background")
 	corner(self.Main, 8)
 	stroke(self, self.Main)
-	self.Scale = create("UIScale", { Scale = OPEN_SCALE }, self.Main)
+	self.Scale = create("UIScale", { Scale = shrink_size }, self.Main)
 	corner(self.Main, RADIUS.Window)
 
 	local top = create("Frame", {
@@ -737,7 +737,7 @@ function Library:_setVisible(state)
 		tween(self.Main, { GroupTransparency = 0 }, MOTION.Base)
 		tween(self.Scale, { Scale = 1 }, MOTION.Base, Style.Quint)
 	else
-		tween(self.Scale, { Scale = OPEN_SCALE }, MOTION.Fast)
+		tween(self.Scale, { Scale = shrink_size }, MOTION.Fast)
 		tween(self.Main, { GroupTransparency = 1 }, MOTION.Fast)
 		task.delay(MOTION.Fast + 0.01, function()
 			if self._token == token and self.Main.Parent then
