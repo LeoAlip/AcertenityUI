@@ -38,6 +38,7 @@ local NOTI_MARGIN = 16
 
 local TOP_HEIGHT = 34
 local SCREEN_MARGIN = 16
+local SIDEBAR_W = 132
 
 Library.Themes = {
 		["Dark"] = {
